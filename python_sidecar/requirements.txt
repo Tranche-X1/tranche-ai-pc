@@ -1,0 +1,8 @@
+# Tranche AI - Sidecar Local Jalons V1 & V3
+# Adapte d'OpenUltron (Apache-2.0) pour Windows + GPU RTX 3060 12 Go VRAM
+onnxruntime>=1.19.0
+openwakeword>=0.6.0
+faster-whisper>=1.1.0
+numpy>=1.26.0
+soundfile>=0.12.1
+uiautomation>=2.0.20; sys_platform == 'win32'

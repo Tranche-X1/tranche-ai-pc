@@ -1,0 +1,22 @@
+{
+  "name": "tranche-ai",
+  "version": "1.0.0",
+  "description": "Agent IA personnel persistant, compatible MCP, inspire de Hermes AI, OpenClaw, Groq, Dots et Muse.",
+  "main": "src/gateway/webServer.js",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "start": "node src/gateway/webServer.js",
+    "mcp:serve": "node src/mcp/mcpServer.js",
+    "check": "node -c src/core/keyVault.js && node -c src/core/promptGuard.js && node -c src/core/memoryManager.js && node -c src/core/sessionStore.js && node -c src/core/agentCore.js && node -c src/core/requestContext.js && node -c src/core/usageTracker.js && node -c src/core/llmClient.js && node -c src/gateway/auditLog.js && node -c src/gateway/security.js && node -c src/gateway/webServer.js && node -c src/mcp/mcpSecurity.js && node -c src/mcp/mcpClient.js && node -c src/mcp/mcpServer.js && node -c src/mcp/mcpRegistry.js && node -c src/skills/deepseekSkill.js && node -c src/skills/notionSkill.js && node -c src/skills/parakeetSkill.js && node -c src/skills/voiceSkill.js && node -c src/skills/voiceIdBridge.js && node -c src/skills/pilotSkill.js && node -c src/skills/skillRegistry.js && node -c src/autonomous/localSandbox.js && node -c src/autonomous/approvalQueue.js && node -c src/autonomous/taskScheduler.js && node -c src/majordome/mailSkill.js && node -c src/majordome/calendarSkill.js && node -c src/majordome/shoppingSkill.js && node -c src/diagnostics/systemDiagSkill.js && node -c public/app.js && node -c public/sw.js"
+  },
+  "dependencies": {
+    "@capacitor/android": "^9.2.0",
+    "@capacitor/cli": "^9.2.0",
+    "@capacitor/core": "^9.2.0",
+    "cors": "^2.8.6",
+    "dotenv": "^17.2.0",
+    "express": "^5.1.0"
+  }
+}

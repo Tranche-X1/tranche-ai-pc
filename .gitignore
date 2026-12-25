@@ -1,0 +1,36 @@
+node_modules/
+.env
+.env.*
+!.env.example
+data/
+workspace/
+python_sidecar/.venv/
+python_sidecar/__pycache__/
+python_sidecar/models/
+*.bak*
+*.log
+*.lnk
+.DS_Store
+Thumbs.db
+
+# Secrets & OAuth credentials
+Rapport Bounty_Bug/
+client_secret_*.json
+*secret*.json
+*.pem
+*.key
+*.p12
+*.jks
+*.keystore
+
+# Android build artifacts & signing
+android/.gradle/
+android/build/
+android/app/build/
+android/app/release/
+android/local.properties
+android/keystore.properties
+android/app/src/main/assets/models/*.task
+android/app/src/main/assets/models/*.litertlm
+*.apk
+*.aab

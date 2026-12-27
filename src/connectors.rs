@@ -277,6 +277,91 @@ impl Connectors {
         Ok(json!({ "query": clean, "results": snippets }))
     }
 
+    pub async fn web_fetch(&self, raw_url: &str) -> Result<Value, String> {
+        let parsed = url::Url::parse(raw_url.trim())
+            .map_err(|_| "URL invalide.".to_string())?;
+        if parsed.scheme() != "https" {
+            return Err("HTTPS obligatoire pour web_fetch.".into());
+        }
+        let host = parsed
+            .host_str()
+            .ok_or_else(|| "Hote manquant.".to_string())?
+            .trim_matches(|c| c == '[' || c == ']')
+            .to_ascii_lowercase();
+        if host == "localhost"
+            || host == "metadata.google.internal"
+            || host.starts_with("127.")
+            || host.starts_with("10.")
+            || host.starts_with("192.168.")
+            || host.starts_with("169.254.")
+            || host.starts_with("fe80:")
+            || host.starts_with("fc00:")
+            || host.starts_with("fd")
+            || host == "::1"
+            || host == "0.0.0.0"
+        {
+            return Err("Hote prive interdit (protection SSRF).".into());
+        }
+        if let Ok(ip) = host.parse::<std::net::Ipv4Addr>() {
+            let o = ip.octets();
+            if ip.is_private()
+                || ip.is_loopback()
+                || ip.is_link_local()
+                || ip.is_unspecified()
+                || (o[0] == 172 && (16..=31).contains(&o[1]))
+            {
+                return Err("IP privee interdite (protection SSRF).".into());
+            }
+        }
+        let resp = self
+            .http
+            .get(parsed.as_str())
+            .timeout(Duration::from_secs(12))
+            .header("Accept-Language", "fr-FR,fr;q=0.9,en;q=0.8")
+            .send()
+            .await
+            .map_err(|e| format!("Erreur web_fetch : {e}"))?;
+        let status = resp.status().as_u16();
+        let raw_html = resp.text().await.unwrap_or_default();
+        let capped: String = raw_html.chars().take(180_000).collect();
+
+        let is_live_broadcast = capped.contains("\"isLiveBroadcast\":true");
+        let title = regex::Regex::new(r"(?is)<title[^>]*>(.*?)</title>")
+            .ok()
+            .and_then(|re| re.captures(&capped))
+            .and_then(|c| c.get(1))
+            .map(|m| m.as_str().trim().chars().take(180).collect::<String>())
+            .unwrap_or_default();
+        let meta_desc = regex::Regex::new(r#"(?is)<meta[^>]+(?:name|property)=["'](?:description|og:description)["'][^>]+content=["']([^"']+)["']"#)
+            .ok()
+            .and_then(|re| re.captures(&capped))
+            .and_then(|c| c.get(1))
+            .map(|m| m.as_str().trim().chars().take(320).collect::<String>())
+            .unwrap_or_default();
+        let no_scripts = regex::Regex::new(r"(?is)<(script|style|noscript)[^>]*>.*?</(script|style|noscript)>")
+            .map(|re| re.replace_all(&capped, " ").into_owned())
+            .unwrap_or(capped);
+        let plain = regex::Regex::new(r"(?is)<[^>]+>")
+            .map(|re| re.replace_all(&no_scripts, " ").into_owned())
+            .unwrap_or(no_scripts);
+        let compact: String = plain
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .chars()
+            .take(2200)
+            .collect();
+
+        Ok(json!({
+            "url": parsed.as_str(),
+            "httpStatus": status,
+            "title": title,
+            "description": meta_desc,
+            "isLiveBroadcast": is_live_broadcast,
+            "textSnippet": redact_secrets(&compact)
+        }))
+    }
+
     pub async fn notion_search(&self, api_key: &str, query: &str, page_size: u8) -> Result<Value, String> {
         let key = if !api_key.trim().is_empty() {
             api_key.trim().to_string()

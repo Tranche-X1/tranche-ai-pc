@@ -46,6 +46,17 @@ pub fn build_safe_env(api_key: &str) -> Vec<(String, String)> {
     out
 }
 
+fn find_in_path(exe_name: &str) -> Option<PathBuf> {
+    let path_var = std::env::var_os("PATH")?;
+    for dir in std::env::split_paths(&path_var) {
+        let candidate = dir.join(exe_name);
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+    }
+    None
+}
+
 pub fn resolve_claude_spawn_spec() -> Option<ClaudeSpawnSpec> {
     let user_profile = std::env::var("USERPROFILE")
         .or_else(|_| std::env::var("HOME"))
@@ -80,43 +91,22 @@ pub fn resolve_claude_spawn_spec() -> Option<ClaudeSpawnSpec> {
             .join("claude-code")
             .join("cli.js");
         if cli_js.is_file() {
-            if let Ok(node_path) = std::process::Command::new("where.exe")
-                .arg("node.exe")
-                .output()
-            {
-                if node_path.status.success() {
-                    if let Some(first) = String::from_utf8_lossy(&node_path.stdout)
-                        .lines()
-                        .map(str::trim)
-                        .find(|l| !l.is_empty())
-                    {
-                        return Some(ClaudeSpawnSpec {
-                            command: PathBuf::from(first),
-                            base_args: vec![cli_js.to_string_lossy().into_owned()],
-                            kind: "node-cli",
-                        });
-                    }
-                }
+            if let Some(node_exe) = find_in_path("node.exe") {
+                return Some(ClaudeSpawnSpec {
+                    command: node_exe,
+                    base_args: vec![cli_js.to_string_lossy().into_owned()],
+                    kind: "node-cli",
+                });
             }
         }
     }
 
-    if let Ok(out) = std::process::Command::new("where.exe").arg("claude").output() {
-        if out.status.success() {
-            for line in String::from_utf8_lossy(&out.stdout).lines() {
-                let p = line.trim();
-                if p.to_ascii_lowercase().ends_with(".exe") {
-                    let pb = PathBuf::from(p);
-                    if pb.is_file() {
-                        return Some(ClaudeSpawnSpec {
-                            command: pb,
-                            base_args: Vec::new(),
-                            kind: "path-bin",
-                        });
-                    }
-                }
-            }
-        }
+    if let Some(claude_exe) = find_in_path("claude.exe") {
+        return Some(ClaudeSpawnSpec {
+            command: claude_exe,
+            base_args: Vec::new(),
+            kind: "path-bin",
+        });
     }
 
     None

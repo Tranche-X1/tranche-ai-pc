@@ -789,13 +789,26 @@ async fn api_voice_transcribe(
     }
 }
 
+#[derive(Deserialize)]
+struct LocalProbeQuery {
+    #[serde(default)]
+    url: String,
+}
+
 async fn api_local_probe(
     State(state): State<AppState>,
     ConnectInfo(addr): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
+    Query(q): Query<LocalProbeQuery>,
 ) -> impl IntoResponse {
     if let Err(e) = auth_and_limit(&state, addr, &headers, &state.read_limit, "read") {
         return e;
+    }
+    let clean_url = q.url.trim();
+    if !clean_url.is_empty() {
+        let mut prefs = HashMap::new();
+        prefs.insert("localLlmUrl".into(), clean_url.to_string());
+        state.vault.update(&HashMap::new(), &prefs);
     }
     let st = state.llm.probe_local().await;
     (StatusCode::OK, Json(json!({ "success": true, "localStatus": st })))

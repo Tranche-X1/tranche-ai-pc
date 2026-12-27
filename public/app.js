@@ -3435,11 +3435,9 @@ document.addEventListener('DOMContentLoaded', async () => {
         const runLocalProbe = async (silent = false) => {
             if (!silent && pcLocalStatusEl) pcLocalStatusEl.textContent = 'Recherche LM Studio / Ollama...';
             const customUrl = (document.getElementById('localLlmUrlInput')?.value || '').trim();
-            if (!silent && customUrl) {
-                await persistServerPrefs({ localLlmUrl: customUrl });
-            }
+            const qs = customUrl ? `?url=${encodeURIComponent(customUrl)}` : '';
             try {
-                const r = await fetch('/api/local/probe', { headers: buildAuthHeaders() });
+                const r = await fetch(`/api/local/probe${qs}`, { headers: buildAuthHeaders() });
                 const d = await r.json();
                 const st = d?.localStatus || {};
                 if (st.online) {

@@ -136,7 +136,7 @@ impl AgentEngine {
         let mut tool_trace = Vec::new();
         let mut last_provider;
         let mut last_failover = None;
-        let mut last_metrics = LlmMetrics::default();
+        let mut last_metrics;
 
         for step in 0..MAX_AGENT_STEPS {
             let step_media = if step == 0 { &media_atts[..] } else { &[] };

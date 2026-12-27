@@ -920,7 +920,7 @@ function makeActionBtn(title, svgPath, onClick) {
     btn.className = 'msg-act-btn';
     btn.title = title;
     btn.setAttribute('aria-label', title);
-    btn.innerHTML = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${svgPath}</svg>`;
+    btn.innerHTML = `<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${svgPath}</svg>`;
     btn.addEventListener('click', onClick);
     return btn;
 }

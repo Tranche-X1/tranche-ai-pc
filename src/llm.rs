@@ -412,6 +412,10 @@ impl LlmRouter {
                 Ok((raw_text, mut metrics)) => {
                     let elapsed_ms = started.elapsed().as_millis().max(1) as u64;
                     let (clean_text, inline_thought) = split_think_block(&raw_text);
+                    if clean_text.trim().is_empty() {
+                        last_err = format!("Reponse vide apres filtrage ({provider}).");
+                        continue;
+                    }
                     if metrics.thought.is_empty() && !inline_thought.is_empty() {
                         metrics.thought = inline_thought;
                     }
@@ -805,19 +809,38 @@ impl LlmRouter {
                 .await
             {
                 if let Ok(m_data) = m_resp.json::<Value>().await {
-                    if let Some(alt) = m_data["data"].as_array().and_then(|arr| {
-                        arr.iter()
-                            .filter_map(|m| m["id"].as_str())
-                            .find(|id| {
-                                let low = id.to_ascii_lowercase();
-                                !low.contains("whisper")
-                                    && !low.contains("tts")
-                                    && !low.contains("guard")
-                                    && !low.contains("playai")
-                                    && !low.contains("safeguard")
-                            })
-                            .map(String::from)
-                    }) {
+                    let preferred = [
+                        "openai/gpt-oss-20b",
+                        "openai/gpt-oss-120b",
+                        "llama-3.3",
+                        "qwen",
+                        "llama-4",
+                        "kimi",
+                        "llama-3.1",
+                    ];
+                    let candidates_m: Vec<String> = m_data["data"]
+                        .as_array()
+                        .map(|arr| {
+                            arr.iter()
+                                .filter_map(|m| m["id"].as_str())
+                                .filter(|id| {
+                                    let low = id.to_ascii_lowercase();
+                                    !low.contains("whisper")
+                                        && !low.contains("tts")
+                                        && !low.contains("guard")
+                                        && !low.contains("playai")
+                                        && !low.contains("safeguard")
+                                        && !low.contains("allam")
+                                })
+                                .map(String::from)
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    let chosen = preferred
+                        .iter()
+                        .find_map(|p| candidates_m.iter().find(|id| id.to_ascii_lowercase().contains(p)).cloned())
+                        .or_else(|| candidates_m.first().cloned());
+                    if let Some(alt) = chosen {
                         body["model"] = Value::String(alt);
                         if let Ok(r2) = self.http.post(&url).bearer_auth(&key).json(&body).send().await {
                             status = r2.status();

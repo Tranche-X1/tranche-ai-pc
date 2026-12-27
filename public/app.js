@@ -828,10 +828,188 @@ function markStageActive() {
     if (stage) stage.classList.add('has-messages');
 }
 
+async function copyTextToClipboard(text) {
+    const val = String(text || '');
+    if (!val) return false;
+    try {
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+            await navigator.clipboard.writeText(val);
+            showNinjaToast('Copié dans le presse-papiers !');
+            return true;
+        }
+    } catch (_) { /* fallback */ }
+    try {
+        const ta = document.createElement('textarea');
+        ta.value = val;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        ta.remove();
+        showNinjaToast('Copié dans le presse-papiers !');
+        return true;
+    } catch (_) {
+        showNinjaToast('Impossible de copier.');
+        return false;
+    }
+}
+
+let activeCtxMenu = null;
+function closeMessageContextMenu() {
+    if (activeCtxMenu) {
+        activeCtxMenu.remove();
+        activeCtxMenu = null;
+    }
+}
+document.addEventListener('click', closeMessageContextMenu);
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMessageContextMenu(); });
+
+function openMessageContextMenu(e, { role, getText, entryEl, userPrompt }) {
+    e.preventDefault();
+    closeMessageContextMenu();
+    const menu = document.createElement('div');
+    menu.className = 'tranche-ctx-menu';
+    const sel = String(window.getSelection?.()?.toString() || '').trim();
+    const fullText = String(getText() || '').trim();
+
+    const addItem = (label, onClick) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'tranche-ctx-item';
+        btn.textContent = label;
+        btn.addEventListener('click', () => {
+            closeMessageContextMenu();
+            onClick();
+        });
+        menu.appendChild(btn);
+    };
+
+    if (sel) addItem('Copier la sélection', () => copyTextToClipboard(sel));
+    addItem('Copier le message', () => copyTextToClipboard(fullText));
+    if (role === 'assistant') {
+        addItem('Lire à voix haute', () => speakReply(fullText));
+        if (userPrompt) {
+            addItem('Régénérer la réponse', () => sendMessage(userPrompt));
+        }
+    } else {
+        addItem('Éditer et renvoyer', () => {
+            const inp = document.getElementById('chatInput');
+            if (inp) {
+                inp.value = fullText;
+                inp.focus();
+            }
+        });
+    }
+    addItem('Supprimer', () => entryEl.remove());
+
+    document.body.appendChild(menu);
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const rect = menu.getBoundingClientRect();
+    const x = Math.min(e.clientX, Math.max(8, vw - rect.width - 8));
+    const y = Math.min(e.clientY, Math.max(8, vh - rect.height - 8));
+    menu.style.left = `${x}px`;
+    menu.style.top = `${y}px`;
+    activeCtxMenu = menu;
+}
+
+function makeActionBtn(title, svgPath, onClick) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'msg-act-btn';
+    btn.title = title;
+    btn.setAttribute('aria-label', title);
+    btn.innerHTML = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${svgPath}</svg>`;
+    btn.addEventListener('click', onClick);
+    return btn;
+}
+
+const ICON_COPY = '<rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>';
+const ICON_EDIT = '<path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path>';
+const ICON_TRASH = '<polyline points="3 6 5 6 21 6"></polyline><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path><path d="M10 11v6"></path><path d="M14 11v6"></path>';
+const ICON_REGEN = '<polyline points="23 4 23 10 17 10"></polyline><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>';
+const ICON_SPEAK = '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>';
+
+function attachMessageFooter(entryEl, { role, getText, userPrompt = '', metrics = null }) {
+    const oldFooter = entryEl.querySelector('.msg-footer-wrap');
+    if (oldFooter) oldFooter.remove();
+    const wrap = document.createElement('div');
+    wrap.className = 'msg-footer-wrap';
+    wrap.style.display = 'flex';
+    wrap.style.flexDirection = 'column';
+    wrap.style.gap = '4px';
+
+    if (role === 'assistant' && metrics) {
+        if (metrics.model) {
+            const oldModel = entryEl.querySelector('.msg-model-label');
+            if (oldModel) oldModel.remove();
+            const modelLbl = document.createElement('div');
+            modelLbl.className = 'msg-model-label';
+            modelLbl.textContent = metrics.model;
+            entryEl.insertBefore(modelLbl, entryEl.firstChild);
+        }
+        if (metrics.thought) {
+            const oldThought = entryEl.querySelector('.msg-thought');
+            if (oldThought) oldThought.remove();
+            const det = document.createElement('details');
+            det.className = 'msg-thought';
+            const sum = document.createElement('summary');
+            const sec = metrics.durationMs ? (metrics.durationMs / 1000).toFixed(2) : '';
+            sum.textContent = sec ? `Réflexion (${sec} s)` : 'Réflexion';
+            const body = document.createElement('div');
+            body.className = 'msg-thought-body';
+            body.textContent = metrics.thought;
+            det.appendChild(sum);
+            det.appendChild(body);
+            const bubble = entryEl.querySelector('.msg-bubble');
+            if (bubble) entryEl.insertBefore(det, bubble);
+        }
+        const pills = document.createElement('div');
+        pills.className = 'msg-metrics';
+        const addPill = (txt) => {
+            const sp = document.createElement('span');
+            sp.className = 'msg-metric-pill';
+            sp.textContent = txt;
+            pills.appendChild(sp);
+        };
+        if (metrics.tokPerSec > 0) addPill(`${Number(metrics.tokPerSec).toFixed(2)} tok/s`);
+        if (metrics.tokens > 0) addPill(`${metrics.tokens} tokens`);
+        if (metrics.durationMs > 0) addPill(`${(metrics.durationMs / 1000).toFixed(2)} s`);
+        if (metrics.stopReason) addPill(`Stop: ${metrics.stopReason}`);
+        if (pills.childNodes.length > 0) wrap.appendChild(pills);
+    }
+
+    const actions = document.createElement('div');
+    actions.className = 'msg-actions';
+    if (role === 'assistant') {
+        if (userPrompt) {
+            actions.appendChild(makeActionBtn('Régénérer', ICON_REGEN, () => sendMessage(userPrompt)));
+        }
+        actions.appendChild(makeActionBtn('Lire à voix haute', ICON_SPEAK, () => speakReply(getText())));
+        actions.appendChild(makeActionBtn('Copier', ICON_COPY, () => copyTextToClipboard(getText())));
+        actions.appendChild(makeActionBtn('Supprimer', ICON_TRASH, () => entryEl.remove()));
+    } else {
+        actions.appendChild(makeActionBtn('Copier', ICON_COPY, () => copyTextToClipboard(getText())));
+        actions.appendChild(makeActionBtn('Éditer et renvoyer', ICON_EDIT, () => {
+            const inp = document.getElementById('chatInput');
+            if (inp) {
+                inp.value = getText();
+                inp.focus();
+            }
+        }));
+        actions.appendChild(makeActionBtn('Supprimer', ICON_TRASH, () => entryEl.remove()));
+    }
+    wrap.appendChild(actions);
+    entryEl.appendChild(wrap);
+}
+
 function appendMessage(role, text, attachments = []) {
     markStageActive();
     bumpOverlayActivity();
     const stream = document.getElementById('transcriptStream');
+    const entry = document.createElement('div');
+    entry.className = `msg-entry ${role === 'user' ? 'msg-entry-user' : 'msg-entry-assistant'}`;
     const div = document.createElement('div');
     div.className = `msg-bubble ${role === 'user' ? 'msg-user' : 'msg-assistant'}`;
     if (Array.isArray(attachments) && attachments.length > 0) {
@@ -860,7 +1038,11 @@ function appendMessage(role, text, attachments = []) {
         p.textContent = cleanTxt;
         div.appendChild(p);
     }
-    stream.appendChild(div);
+    entry.appendChild(div);
+    const getText = () => cleanTxt;
+    div.addEventListener('contextmenu', (e) => openMessageContextMenu(e, { role, getText, entryEl: entry }));
+    attachMessageFooter(entry, { role, getText });
+    stream.appendChild(entry);
     scrollStreamSmooth();
     return div;
 }
@@ -868,6 +1050,8 @@ function appendMessage(role, text, attachments = []) {
 function appendTypingBubble() {
     markStageActive();
     const stream = document.getElementById('transcriptStream');
+    const entry = document.createElement('div');
+    entry.className = 'msg-entry msg-entry-assistant';
     const div = document.createElement('div');
     div.className = 'msg-bubble msg-assistant';
     const dots = document.createElement('span');
@@ -876,7 +1060,8 @@ function appendTypingBubble() {
         dots.appendChild(document.createElement('span'));
     }
     div.appendChild(dots);
-    stream.appendChild(div);
+    entry.appendChild(div);
+    stream.appendChild(entry);
     scrollStreamSmooth();
     return div;
 }
@@ -1683,6 +1868,7 @@ async function sendMessage(text) {
     const horizon = document.getElementById('voiceHorizon');
     const sendBtn = document.getElementById('sendBtn');
     const typingBubble = appendTypingBubble();
+    const reqStartedAt = performance.now();
     triggerNinjutsuVanish();
     const taskMode = document.getElementById('taskModeSelect')?.value || 'auto';
     const isHardQuery = taskMode === 'reasoning' || promptToSend.length > 420 || /\b(code|architecture|analyse|debug|algorithme|sql|audit|securite)\b/i.test(promptToSend);
@@ -1743,6 +1929,31 @@ async function sendMessage(text) {
             state.history = state.history.slice(-12);
         }
         revealTextSmoothly(typingBubble, data.reply);
+        const elapsedMs = Math.max(1, Math.round(performance.now() - reqStartedAt));
+        const replyStr = String(data.reply || '');
+        const metrics = data.metrics || {
+            model: data.provider || '',
+            tokens: Math.max(1, Math.round(replyStr.length / 4)),
+            durationMs: elapsedMs,
+            tokPerSec: Number(((Math.max(1, Math.round(replyStr.length / 4)) * 1000) / elapsedMs).toFixed(2)),
+            stopReason: ''
+        };
+        const entryEl = typingBubble.closest('.msg-entry') || typingBubble.parentElement;
+        if (entryEl) {
+            const getReplyText = () => replyStr;
+            typingBubble.addEventListener('contextmenu', (e) => openMessageContextMenu(e, {
+                role: 'assistant',
+                getText: getReplyText,
+                entryEl,
+                userPrompt: clean
+            }));
+            attachMessageFooter(entryEl, {
+                role: 'assistant',
+                getText: getReplyText,
+                userPrompt: clean,
+                metrics
+            });
+        }
         speakReply(data.reply);
     } catch (err) {
         revealTextSmoothly(typingBubble, `Impossible de joindre Tranche AI (${err?.message || 'réseau'}).`);

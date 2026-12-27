@@ -73,6 +73,44 @@ pub struct LocalLlmStatus {
     pub models: Vec<String>,
 }
 
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LlmMetrics {
+    pub model: String,
+    pub tokens: u64,
+    pub duration_ms: u64,
+    pub tok_per_sec: f64,
+    pub stop_reason: String,
+    pub thought: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct LlmReply {
+    pub text: String,
+    pub provider: String,
+    pub failover: Option<FailoverNotice>,
+    pub metrics: LlmMetrics,
+}
+
+fn split_think_block(raw: &str) -> (String, String) {
+    if let (Some(s), Some(e)) = (raw.find("<think>"), raw.find("</think>")) {
+        if e > s + 7 {
+            let thought = raw[s + 7..e].trim().to_string();
+            let before = raw[..s].trim();
+            let after = raw[e + 8..].trim();
+            let clean = if before.is_empty() {
+                after.to_string()
+            } else if after.is_empty() {
+                before.to_string()
+            } else {
+                format!("{before}\n{after}")
+            };
+            return (clean, thought);
+        }
+    }
+    (raw.trim().to_string(), String::new())
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct FailoverNotice {
     pub from: String,
@@ -293,7 +331,7 @@ impl LlmRouter {
         messages: &[ChatMessage],
         task_mode: &str,
         media: &[MediaAttachment],
-    ) -> Result<(String, String, Option<FailoverNotice>), String> {
+    ) -> Result<LlmReply, String> {
         let requested = self.requested_provider(req);
         let mode = if VALID_TASK_MODES.contains(&task_mode) { task_mode } else { "auto" };
 
@@ -354,10 +392,14 @@ impl LlmRouter {
         let mut failover: Option<FailoverNotice> = None;
 
         for (idx, provider) in candidates.iter().enumerate() {
-            let res = match *provider {
+            let started = Instant::now();
+            let res: Result<(String, LlmMetrics), String> = match *provider {
                 "claude_code" => {
                     let key = self.effective_key(&req.anthropic_key, "anthropicKey", "ANTHROPIC_API_KEY");
-                    run_claude_prompt(system, messages, 120, &key).await
+                    run_claude_prompt(system, messages, 120, &key).await.map(|t| {
+                        let est = ((t.len() / 4).max(1)) as u64;
+                        (t, LlmMetrics { model: "claude-code-cli".into(), tokens: est, ..Default::default() })
+                    })
                 }
                 "anthropic" => self.call_anthropic(req, system, messages, media).await,
                 "gemini" => self.call_gemini(req, system, messages, media).await,
@@ -367,9 +409,24 @@ impl LlmRouter {
                 _ => Err("Fournisseur inconnu.".into()),
             };
             match res {
-                Ok(text) => {
+                Ok((raw_text, mut metrics)) => {
+                    let elapsed_ms = started.elapsed().as_millis().max(1) as u64;
+                    let (clean_text, inline_thought) = split_think_block(&raw_text);
+                    if metrics.thought.is_empty() && !inline_thought.is_empty() {
+                        metrics.thought = inline_thought;
+                    }
+                    if metrics.tokens == 0 {
+                        metrics.tokens = ((clean_text.len() / 4).max(1)) as u64;
+                    }
+                    metrics.duration_ms = elapsed_ms;
+                    metrics.tok_per_sec = ((metrics.tokens as f64) * 1000.0 / (elapsed_ms as f64) * 100.0).round() / 100.0;
                     *self.last_provider.lock().unwrap() = (*provider).to_string();
-                    return Ok((text, (*provider).to_string(), failover));
+                    return Ok(LlmReply {
+                        text: clean_text,
+                        provider: (*provider).to_string(),
+                        failover,
+                        metrics,
+                    });
                 }
                 Err(e) => {
                     if *provider != "local" && first_cloud_err.is_none() {
@@ -404,7 +461,7 @@ impl LlmRouter {
         system: &str,
         messages: &[ChatMessage],
         media: &[MediaAttachment],
-    ) -> Result<String, String> {
+    ) -> Result<(String, LlmMetrics), String> {
         let key = self.effective_key(&req.gemini_key, "geminiKey", "GEMINI_API_KEY");
         let primary_model = if !req.gemini_model.is_empty() {
             req.gemini_model.clone()
@@ -483,8 +540,8 @@ impl LlmRouter {
                 return Err(last_err);
             }
             let data: Value = serde_json::from_str(&raw).unwrap_or(Value::Null);
-            let text = data["candidates"][0]["content"]["parts"]
-                .as_array()
+            let parts = data["candidates"][0]["content"]["parts"].as_array();
+            let text = parts
                 .map(|arr| {
                     arr.iter()
                         .filter(|p| !p["thought"].as_bool().unwrap_or(false))
@@ -495,8 +552,27 @@ impl LlmRouter {
                 .unwrap_or_default()
                 .trim()
                 .to_string();
+            let thought = parts
+                .map(|arr| {
+                    arr.iter()
+                        .filter(|p| p["thought"].as_bool().unwrap_or(false))
+                        .filter_map(|p| p["text"].as_str())
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                })
+                .unwrap_or_default()
+                .trim()
+                .to_string();
             if !text.is_empty() {
-                return Ok(text);
+                let tokens = data["usageMetadata"]["candidatesTokenCount"].as_u64().unwrap_or(0);
+                let stop_reason = data["candidates"][0]["finishReason"].as_str().unwrap_or("").to_string();
+                return Ok((text, LlmMetrics {
+                    model,
+                    tokens,
+                    stop_reason,
+                    thought,
+                    ..Default::default()
+                }));
             }
             last_err = "Reponse vide du modele Gemini.".into();
         }
@@ -555,7 +631,7 @@ impl LlmRouter {
         system: &str,
         messages: &[ChatMessage],
         media: &[MediaAttachment],
-    ) -> Result<String, String> {
+    ) -> Result<(String, LlmMetrics), String> {
         let key = self.effective_key(&req.anthropic_key, "anthropicKey", "ANTHROPIC_API_KEY");
         let model = if !req.anthropic_model.is_empty() {
             req.anthropic_model.clone()
@@ -641,7 +717,14 @@ impl LlmRouter {
         if text.is_empty() {
             return Err("Reponse vide du modele Anthropic.".into());
         }
-        Ok(text)
+        let tokens = data["usage"]["output_tokens"].as_u64().unwrap_or(0);
+        let stop_reason = data["stop_reason"].as_str().unwrap_or("").to_string();
+        Ok((text, LlmMetrics {
+            model,
+            tokens,
+            stop_reason,
+            ..Default::default()
+        }))
     }
 
     async fn call_openai_compat(
@@ -650,7 +733,7 @@ impl LlmRouter {
         req: &RequestKeys,
         system: &str,
         messages: &[ChatMessage],
-    ) -> Result<String, String> {
+    ) -> Result<(String, LlmMetrics), String> {
         let (url, key, model) = match provider {
             "deepseek" => (
                 validate_provider_url("deepseek", &std::env::var("DEEPSEEK_BASE_URL").unwrap_or_else(|_| "https://api.deepseek.com/v1/chat/completions".into()))?,
@@ -760,6 +843,24 @@ impl LlmRouter {
         if text.is_empty() {
             return Err(format!("Reponse vide du modele {provider}."));
         }
-        Ok(text)
+        let used_model = data["model"]
+            .as_str()
+            .map(String::from)
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| body["model"].as_str().unwrap_or(provider).to_string());
+        let tokens = data["usage"]["completion_tokens"].as_u64().unwrap_or(0);
+        let stop_reason = data["choices"][0]["finish_reason"].as_str().unwrap_or("").to_string();
+        let thought = data["choices"][0]["message"]["reasoning_content"]
+            .as_str()
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        Ok((text, LlmMetrics {
+            model: used_model,
+            tokens,
+            stop_reason,
+            thought,
+            ..Default::default()
+        }))
     }
 }

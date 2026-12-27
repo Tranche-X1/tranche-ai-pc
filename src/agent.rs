@@ -7,7 +7,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use crate::connectors::Connectors;
-use crate::llm::{FailoverNotice, LlmRouter, MediaAttachment, RequestKeys};
+use crate::llm::{FailoverNotice, LlmMetrics, LlmRouter, MediaAttachment, RequestKeys};
 use crate::mcp::McpRegistry;
 use crate::memory::{ChatMessage, MemoryManager};
 use crate::security::{redact_secrets, sanitize_user_input, strip_invisible_unicode};
@@ -33,6 +33,7 @@ pub struct AgentRunResult {
     pub tool_trace: Vec<ToolTraceItem>,
     pub provider: String,
     pub failover: Option<FailoverNotice>,
+    pub metrics: LlmMetrics,
     pub pending_confirmation: Option<PendingTool>,
 }
 
@@ -135,18 +136,20 @@ impl AgentEngine {
         let mut tool_trace = Vec::new();
         let mut last_provider;
         let mut last_failover = None;
+        let mut last_metrics = LlmMetrics::default();
 
         for step in 0..MAX_AGENT_STEPS {
             let step_media = if step == 0 { &media_atts[..] } else { &[] };
-            let (raw_reply, provider, failover) = self
+            let llm_res = self
                 .llm
                 .chat(req_keys, &system, &working, task_mode, step_media)
                 .await?;
-            last_provider = provider;
-            if failover.is_some() {
-                last_failover = failover;
+            last_provider = llm_res.provider;
+            if llm_res.failover.is_some() {
+                last_failover = llm_res.failover;
             }
-            let safe_reply = redact_secrets(&raw_reply);
+            last_metrics = llm_res.metrics;
+            let safe_reply = redact_secrets(&llm_res.text);
             let trimmed = safe_reply.trim();
 
             let Some(caps) = TOOL_CALL_RE.captures(trimmed) else {
@@ -156,6 +159,7 @@ impl AgentEngine {
                     tool_trace,
                     provider: last_provider,
                     failover: last_failover,
+                    metrics: last_metrics,
                     pending_confirmation: None,
                 });
             };
@@ -185,6 +189,7 @@ impl AgentEngine {
                     tool_trace,
                     provider: last_provider,
                     failover: last_failover,
+                    metrics: last_metrics,
                     pending_confirmation: Some(PendingTool {
                         tool: tool_name.into(),
                         input: tool_input,

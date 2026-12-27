@@ -457,7 +457,8 @@ async fn api_chat(
                     "toolTrace": res.tool_trace,
                     "provider": res.provider,
                     "taskMode": task_mode,
-                    "failover": res.failover
+                    "failover": res.failover,
+                    "metrics": res.metrics
                 })),
             )
         }

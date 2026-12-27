@@ -17,6 +17,9 @@ const MAX_AGENT_STEPS: usize = 5;
 static TOOL_CALL_RE: Lazy<Regex> = Lazy::new(|| {
     Regex::new(r"(?s)\[\[TOOL:([a-zA-Z0-9_.\-]+)(?:\|(\{[^\]]*\})|(\{[^\]]*\}))\]?\]?").unwrap()
 });
+static HTTPS_URL_RE: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(r#"https://[^\s<>"'\)\]]+"#).unwrap()
+});
 
 #[derive(Debug, Clone, Serialize)]
 pub struct ToolTraceItem {
@@ -115,6 +118,24 @@ impl AgentEngine {
                 blocks.push(format!("[DOCUMENT_JOINT:{name}]\n{body}\n[/DOCUMENT_JOINT]"));
             }
             clean_user = format!("{clean_user}\n\n{}", blocks.join("\n\n"));
+        }
+
+        // Pre-lecture automatique securisee de toute URL HTTPS collee par l utilisateur
+        let mut auto_url_blocks = Vec::new();
+        for m in HTTPS_URL_RE.find_iter(&clean_user).take(2) {
+            let found_url = m.as_str().trim_end_matches(['.', ',', ';', '!', '?']);
+            if let Ok(fetched) = self.connectors.web_fetch(found_url).await {
+                let safe_json: String = redact_secrets(&strip_invisible_unicode(&fetched.to_string()))
+                    .chars()
+                    .take(3000)
+                    .collect();
+                auto_url_blocks.push(format!(
+                    "[DONNEES_PAGE_WEB_EN_DIRECT_NON_FIABLES:{found_url}]\n{safe_json}\n[/DONNEES_PAGE_WEB_EN_DIRECT_NON_FIABLES]"
+                ));
+            }
+        }
+        if !auto_url_blocks.is_empty() {
+            clean_user = format!("{clean_user}\n\n{}", auto_url_blocks.join("\n\n"));
         }
 
         let system = self.build_system_prompt(session_summary);

@@ -1,0 +1,21 @@
+target/
+*.exe
+*.zip
+.env
+.env.*
+!.env.example
+data/
+workspace/
+python_sidecar/.venv/
+python_sidecar/__pycache__/
+python_sidecar/models/
+Rapport Bounty_Bug/
+client_secret_*.json
+*secret*.json
+*.pem
+*.key
+*.log
+*.bak*
+*.lnk
+.DS_Store
+Thumbs.db

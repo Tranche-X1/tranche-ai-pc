@@ -1,0 +1,7 @@
+{
+  "versionCode": 27,
+  "versionName": "1.2.7",
+  "apkUrl": "https://github.com/Tranche-X1/tranche-ai-releases/releases/download/v1.2.7/Tranche-AI-v1.2.7.apk",
+  "sha256": "50ef158ffa12ad6d7d60c072d55ebbb4ae97f75d95354656e2589483f48b02d0",
+  "notes": "Tranche AI v1.2.7 : Ajout API Anthropic (Claude Sonnet/Haiku texte, images et PDF sur PC et Android), connecteur Claude Code MCP et CLI sur PC, et guide complet d utilisation."
+}

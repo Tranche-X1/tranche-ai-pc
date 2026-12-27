@@ -119,10 +119,10 @@ fn escape_xml(s: &str) -> String {
 
 fn trim_pcm16_silence(pcm: &[u8]) -> &[u8] {
     let sample_count = pcm.len() / 2;
-    if sample_count < 4800 {
+    if sample_count < 12000 {
         return pcm;
     }
-    let threshold: i32 = 240;
+    let threshold: i32 = 80;
     let mut first = 0usize;
     let mut last = sample_count.saturating_sub(1);
     while first < sample_count {
@@ -142,9 +142,9 @@ fn trim_pcm16_silence(pcm: &[u8]) -> &[u8] {
     if first >= last {
         return pcm;
     }
-    // Garde 120 ms de marge naturelle (2880 echantillons a 24 kHz) sans toucher aux pauses internes
-    let start = first.saturating_sub(1440);
-    let end = (last + 2880).min(sample_count);
+    // Garde 250 ms au debut (6000 ech.) et 380 ms a la fin (9120 ech.) a 24 kHz
+    let start = first.saturating_sub(6000);
+    let end = (last + 9120).min(sample_count);
     &pcm[start * 2..end * 2]
 }
 

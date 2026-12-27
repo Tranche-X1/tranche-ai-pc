@@ -317,3 +317,61 @@ pub async fn synthesize_speech(
         "provider": "azure"
     }))
 }
+
+pub async fn transcribe_audio(
+    req: &RequestKeys,
+    vault: &KeyVault,
+    audio_base64: &str,
+    mime_type: &str,
+) -> Result<Value, String> {
+    let clean_b64 = audio_base64.trim();
+    if clean_b64.is_empty() {
+        return Err("Audio vide.".into());
+    }
+    let mime = if mime_type.trim().is_empty() { "audio/wav" } else { mime_type.trim() };
+    let api_key = effective_gemini_key(req, vault);
+    if api_key.is_empty() {
+        return Err("Cle GEMINI_API_KEY requise pour la transcription vocale.".into());
+    }
+    let model = std::env::var("GEMINI_MODEL").unwrap_or_else(|_| "gemini-3.5-flash-lite".into());
+    let url = format!(
+        "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+    );
+    let body = json!({
+        "contents": [{
+            "role": "user",
+            "parts": [
+                { "text": "Transcris exactement ce qui est dit dans cet audio en francais. Reponds uniquement par le texte transcrit, sans commentaire." },
+                { "inlineData": { "mimeType": mime, "data": clean_b64 } }
+            ]
+        }],
+        "generationConfig": { "temperature": 0.0, "maxOutputTokens": 400 }
+    });
+    let http = Client::builder()
+        .timeout(Duration::from_secs(25))
+        .build()
+        .map_err(|e| e.to_string())?;
+    let resp = http
+        .post(&url)
+        .header("x-goog-api-key", &api_key)
+        .json(&body)
+        .send()
+        .await
+        .map_err(|e| format!("Erreur transcription Gemini : {e}"))?;
+    if !resp.status().is_success() {
+        return Err(format!("Transcription HTTP {}.", resp.status().as_u16()));
+    }
+    let data: Value = resp.json().await.unwrap_or(Value::Null);
+    let text = data["candidates"][0]["content"]["parts"]
+        .as_array()
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|p| p["text"].as_str())
+                .collect::<Vec<_>>()
+                .join("")
+        })
+        .unwrap_or_default()
+        .trim()
+        .to_string();
+    Ok(json!({ "success": true, "text": text, "provider": "gemini-stt" }))
+}

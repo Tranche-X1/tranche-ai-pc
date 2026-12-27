@@ -226,6 +226,16 @@
         </div>
       </section>
 
+      <section class="drawer-section" id="pcLocalLlmSection">
+        <h3>IA Locale PC (LM Studio / Ollama)</h3>
+        <label class="field">
+          <span>URL du serveur local</span>
+          <input type="text" id="localLlmUrlInput" placeholder="http://127.0.0.1:1234" autocomplete="off">
+        </label>
+        <p class="hint" id="pcLocalLlmStatusText">Non vérifié</p>
+        <button type="button" class="ghost-btn" id="detectLocalLlmBtn">Détecter IA locale</button>
+      </section>
+
       <section class="drawer-section">
         <h3>Clés API (Coffre local chiffré)</h3>
         <p class="hint">Chiffrees en AES-256-GCM sur votre PC. Laissez vide pour garder la cle enregistree.</p>

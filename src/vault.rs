@@ -42,6 +42,8 @@ pub const PREF_FIELDS: &[&str] = &[
     "voiceIdThreshold",
     "msTokenExpiresAt",
     "msUserEmail",
+    "localLlmUrl",
+    "localLlmModel",
 ];
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

@@ -764,6 +764,43 @@ async fn api_voice_tts(
     }
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct TranscribeReq {
+    #[serde(default)]
+    audio_base64: String,
+    #[serde(default)]
+    mime_type: String,
+}
+
+async fn api_voice_transcribe(
+    State(state): State<AppState>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Json(body): Json<TranscribeReq>,
+) -> impl IntoResponse {
+    if let Err(e) = auth_and_limit(&state, addr, &headers, &state.chat_limit, "stt") {
+        return e;
+    }
+    let req_keys = extract_request_keys(&headers);
+    match voice::transcribe_audio(&req_keys, &state.vault, &body.audio_base64, &body.mime_type).await {
+        Ok(v) => (StatusCode::OK, Json(v)),
+        Err(e) => (StatusCode::BAD_REQUEST, Json(json!({ "success": false, "error": e }))),
+    }
+}
+
+async fn api_local_probe(
+    State(state): State<AppState>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    if let Err(e) = auth_and_limit(&state, addr, &headers, &state.read_limit, "read") {
+        return e;
+    }
+    let st = state.llm.probe_local().await;
+    (StatusCode::OK, Json(json!({ "success": true, "localStatus": st })))
+}
+
 async fn api_diag_pc(
     State(state): State<AppState>,
     ConnectInfo(addr): ConnectInfo<SocketAddr>,
@@ -870,6 +907,8 @@ async fn main() {
         .route("/api/connectors/outlook/disconnect", post(api_outlook_disconnect))
         .route("/api/voice/voices", get(api_voices))
         .route("/api/voice/tts", post(api_voice_tts))
+        .route("/api/voice/transcribe", post(api_voice_transcribe).layer(DefaultBodyLimit::max(14 * 1024 * 1024)))
+        .route("/api/local/probe", get(api_local_probe))
         .route("/api/diagnostics/pc", get(api_diag_pc))
         .fallback_service(ServeDir::new(public_dir))
         .layer(DefaultBodyLimit::max(1024 * 1024))

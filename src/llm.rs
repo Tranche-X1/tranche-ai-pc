@@ -68,7 +68,9 @@ pub struct ProviderInfo {
 pub struct LocalLlmStatus {
     pub online: bool,
     pub engine: String,
+    pub url: String,
     pub model: String,
+    pub models: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -196,28 +198,79 @@ impl LlmRouter {
         ]
     }
 
-    pub async fn probe_local(&self) -> LocalLlmStatus {
-        let raw = std::env::var("LM_API_URL")
-            .unwrap_or_else(|_| "http://127.0.0.1:1234/v1/chat/completions".into());
-        let Ok(safe) = validate_provider_url("local", &raw) else {
-            return LocalLlmStatus { online: false, engine: "local".into(), model: String::new() };
-        };
+    fn normalize_local_chat_url(raw: &str) -> String {
+        let trimmed = raw.trim().trim_end_matches('/');
+        if trimmed.is_empty() {
+            return "http://127.0.0.1:1234/v1/chat/completions".into();
+        }
+        if trimmed.ends_with("/chat/completions") {
+            return trimmed.to_string();
+        }
+        if trimmed.ends_with("/v1") {
+            return format!("{trimmed}/chat/completions");
+        }
+        format!("{trimmed}/v1/chat/completions")
+    }
+
+    pub fn effective_local_url(&self) -> String {
+        let pref = self.vault.get_pref("localLlmUrl");
+        if !pref.is_empty() {
+            return Self::normalize_local_chat_url(&pref);
+        }
+        let env_url = std::env::var("LM_API_URL").unwrap_or_default();
+        Self::normalize_local_chat_url(&env_url)
+    }
+
+    async fn probe_single_local(&self, base_chat_url: &str, engine_label: &str) -> Option<LocalLlmStatus> {
+        let safe = validate_provider_url("local", base_chat_url).ok()?;
         let models_url = safe.replace("/chat/completions", "/models");
-        match self.http.get(&models_url).timeout(Duration::from_millis(1200)).send().await {
-            Ok(resp) if resp.status().is_success() => {
-                let model = resp
-                    .json::<Value>()
-                    .await
-                    .ok()
-                    .and_then(|v| v["data"][0]["id"].as_str().map(String::from))
-                    .unwrap_or_default();
-                LocalLlmStatus {
-                    online: true,
-                    engine: "LM Studio / Local".into(),
-                    model,
-                }
+        let resp = self
+            .http
+            .get(&models_url)
+            .timeout(Duration::from_millis(1800))
+            .send()
+            .await
+            .ok()?;
+        if !resp.status().is_success() {
+            return None;
+        }
+        let data = resp.json::<Value>().await.ok()?;
+        let models: Vec<String> = data["data"]
+            .as_array()
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|m| m["id"].as_str().map(String::from))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let first = models.first().cloned().unwrap_or_default();
+        Some(LocalLlmStatus {
+            online: true,
+            engine: engine_label.into(),
+            url: safe,
+            model: first,
+            models,
+        })
+    }
+
+    pub async fn probe_local(&self) -> LocalLlmStatus {
+        let configured = self.effective_local_url();
+        let candidates = [
+            (configured.as_str(), "IA Locale"),
+            ("http://127.0.0.1:1234/v1/chat/completions", "LM Studio"),
+            ("http://127.0.0.1:11434/v1/chat/completions", "Ollama"),
+        ];
+        for (url, label) in candidates {
+            if let Some(st) = self.probe_single_local(url, label).await {
+                return st;
             }
-            _ => LocalLlmStatus { online: false, engine: "local".into(), model: String::new() },
+        }
+        LocalLlmStatus {
+            online: false,
+            engine: "local".into(),
+            url: configured,
+            model: String::new(),
+            models: Vec::new(),
         }
     }
 
@@ -614,11 +667,23 @@ impl LlmRouter {
                 self.effective_key(&req.openai_key, "openaiKey", "OPENAI_API_KEY"),
                 std::env::var("OPENAI_MODEL").unwrap_or_else(|_| "gpt-4o-mini".into()),
             ),
-            _ => (
-                validate_provider_url("local", &std::env::var("LM_API_URL").unwrap_or_else(|_| "http://127.0.0.1:1234/v1/chat/completions".into()))?,
-                std::env::var("LM_API_KEY").unwrap_or_default(),
-                std::env::var("LM_MODEL").unwrap_or_default(),
-            ),
+            _ => {
+                let mut local_url = validate_provider_url("local", &self.effective_local_url())?;
+                let mut local_model = {
+                    let pref = self.vault.get_pref("localLlmModel");
+                    if !pref.is_empty() { pref } else { std::env::var("LM_MODEL").unwrap_or_default() }
+                };
+                if local_model.is_empty() {
+                    let st = self.probe_local().await;
+                    if st.online {
+                        if let Ok(u) = validate_provider_url("local", &st.url) {
+                            local_url = u;
+                        }
+                        local_model = st.model;
+                    }
+                }
+                (local_url, std::env::var("LM_API_KEY").unwrap_or_default(), local_model)
+            }
         };
         let mut payload_msgs = Vec::new();
         if !system.is_empty() {
@@ -636,6 +701,9 @@ impl LlmRouter {
             body["model"] = Value::String(model);
         }
         let mut req_builder = self.http.post(&url).json(&body);
+        if provider == "local" {
+            req_builder = req_builder.timeout(Duration::from_secs(180));
+        }
         if !key.is_empty() {
             req_builder = req_builder.bearer_auth(&key);
         }

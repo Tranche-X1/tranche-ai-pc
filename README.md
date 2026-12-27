@@ -8,8 +8,8 @@ Tranche AI est un assistant IA personnel persistant, vocal et compatible MCP pou
 
 1. Téléchargez `Tranche-AI-PC-Rust-v1.2.7.zip` dans **[Releases](https://github.com/Tranche-X1/tranche-ai-pc/releases/latest)**.
 2. Extrayez l'archive dans le dossier de votre choix.
-3. Double-cliquez sur **`start-tranche-rust.bat`** (ou **`launch-silent-rust.vbs`**) : Tranche AI démarre silencieusement sans fenêtre console et ouvre `http://127.0.0.1:3020`.
-4. Ouvrez **Paramètres** pour enregistrer vos clés API dans le coffre local chiffré AES-256-GCM.
+3. Double-cliquez sur **`start-tranche-rust.bat`** (interface web sur `http://127.0.0.1:3020`) ou **`start-tranche-overlay-rust.bat`** (barre vocale flottante transparente), sans aucune fenêtre console.
+4. Ouvrez **Paramètres** pour enregistrer vos clés API dans le coffre local chiffré AES-256-GCM ou cliquer sur **Détecter IA locale** (LM Studio / Ollama).
 5. Pour arrêter le serveur : double-cliquez sur **`stop-tranche-rust.bat`**.
 
 ## Fonctionnalités principales

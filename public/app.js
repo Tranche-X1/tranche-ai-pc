@@ -589,6 +589,10 @@ async function loadServerSettings() {
         if (p.azureSpeechRegion && !getSessionKey('azure_region')) {
             setSessionKey('azure_region', p.azureSpeechRegion);
         }
+        const localUrlEl = document.getElementById('localLlmUrlInput');
+        if (localUrlEl && p.localLlmUrl) {
+            localUrlEl.value = p.localLlmUrl;
+        }
 
         const placeholders = [
             ['keyDeepSeek', 'deepseekKey', 'sk-...'],
@@ -3403,7 +3407,8 @@ document.addEventListener('DOMContentLoaded', async () => {
             azureSpeechRegion: azReg,
             autoSpeak: document.getElementById('autoSpeakSelect').value,
             wakeWord: document.getElementById('wakeWordSelect').value,
-            sfxEnabled: document.getElementById('sfxSelect').value
+            sfxEnabled: document.getElementById('sfxSelect').value,
+            localLlmUrl: (document.getElementById('localLlmUrlInput')?.value || '').trim()
         };
 
         const savedOk = await persistServerPrefs(prefsPayload, secretsPayload);
@@ -3421,6 +3426,41 @@ document.addEventListener('DOMContentLoaded', async () => {
         showNinjaToast(savedOk ? 'Cles chiffrees et sauvegardees sur le PC !' : 'Cles enregistrees pour la session.');
         toggleDrawer(false);
     });
+
+    const pcLocalSec = document.getElementById('pcLocalLlmSection');
+    if (pcLocalSec && window.TrancheMobile?.isNative?.()) pcLocalSec.hidden = true;
+    const detectLocalBtn = document.getElementById('detectLocalLlmBtn');
+    const pcLocalStatusEl = document.getElementById('pcLocalLlmStatusText');
+    if (detectLocalBtn && !window.TrancheMobile?.isNative?.()) {
+        const runLocalProbe = async (silent = false) => {
+            if (!silent && pcLocalStatusEl) pcLocalStatusEl.textContent = 'Recherche LM Studio / Ollama...';
+            const customUrl = (document.getElementById('localLlmUrlInput')?.value || '').trim();
+            if (!silent && customUrl) {
+                await persistServerPrefs({ localLlmUrl: customUrl });
+            }
+            try {
+                const r = await fetch('/api/local/probe', { headers: buildAuthHeaders() });
+                const d = await r.json();
+                const st = d?.localStatus || {};
+                if (st.online) {
+                    const modelLabel = st.model || 'modèle chargé';
+                    if (pcLocalStatusEl) pcLocalStatusEl.textContent = `En ligne (${st.engine}) : ${modelLabel}`;
+                    const urlEl = document.getElementById('localLlmUrlInput');
+                    if (urlEl && !urlEl.value && st.url) {
+                        urlEl.value = st.url.replace(/\/v1\/chat\/completions$/i, '');
+                    }
+                    if (!silent) showNinjaToast(`IA locale détectée : ${modelLabel}`);
+                } else {
+                    if (pcLocalStatusEl) pcLocalStatusEl.textContent = 'Hors ligne. Démarrez le serveur LM Studio ou Ollama.';
+                    if (!silent) showNinjaToast('Aucun serveur IA local détecté.');
+                }
+            } catch (_) {
+                if (pcLocalStatusEl) pcLocalStatusEl.textContent = 'Erreur de détection locale.';
+            }
+        };
+        detectLocalBtn.addEventListener('click', () => runLocalProbe(false));
+        runLocalProbe(true);
+    }
 
     const chatInputEl = document.getElementById('chatInput');
     const chatFormEl = document.getElementById('chatForm');

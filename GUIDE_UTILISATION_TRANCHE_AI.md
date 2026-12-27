@@ -6,12 +6,12 @@ Ce document regroupe toutes les procédures pour démarrer Tranche AI, créer vo
 
 ## 1. Démarrage rapide
 
-### Sur Windows (PC)
-- **Lancer l'interface complète** : exécutez `start-tranche.bat` (serveur local sur `http://127.0.0.1:3020`).
-- **Lancer la barre vocale flottante** : exécutez `start-tranche-overlay.bat`.
-- **Redémarrer ou arrêter** : utilisez `restart-tranche.bat` ou `stop-tranche.bat`.
+### Sur Windows (PC Natif Rust)
+- **Lancer l'interface complète sans fenêtre console** : exécutez `start-tranche-rust.bat` ou `launch-silent-rust.vbs` (serveur local sur `http://127.0.0.1:3020`).
+- **Lancer la barre vocale flottante (Overlay)** : exécutez `start-tranche-overlay-rust.bat`.
+- **Arrêter le serveur** : exécutez `stop-tranche-rust.bat`.
 - **Accéder aux paramètres** : cliquez sur l'icône engrenage en haut à droite.
-- **Note Docker** : les fichiers `Dockerfile` et `docker-compose.yml` du dépôt ne sont **pas utilisés sur Windows** en usage normal. Ils sont optionnels et servent uniquement à déployer le serveur web sur Linux, macOS, un NAS ou Docker Desktop (sans les fonctions natives Windows comme Pilot Windows, la barre vocale ou Claude Code CLI).
+- **Note** : aucun besoin d'installer Node.js ni Docker sur Windows. L'exécutable `tranche-ai-rust.exe` est 100 % autonome.
 
 ### Sur Android (APK autonome)
 - **Installation** : installez la dernière release `Tranche-AI-vX.Y.Z.apk` depuis GitHub (`Tranche-X1/tranche-ai-android`).

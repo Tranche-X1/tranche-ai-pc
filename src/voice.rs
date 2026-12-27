@@ -142,9 +142,9 @@ fn trim_pcm16_silence(pcm: &[u8]) -> &[u8] {
     if first >= last {
         return pcm;
     }
-    // Garde 60 ms de marge (1440 echantillons a 24 kHz)
+    // Garde 120 ms de marge naturelle (2880 echantillons a 24 kHz) sans toucher aux pauses internes
     let start = first.saturating_sub(1440);
-    let end = (last + 1440).min(sample_count);
+    let end = (last + 2880).min(sample_count);
     &pcm[start * 2..end * 2]
 }
 
@@ -244,7 +244,7 @@ pub async fn synthesize_speech(
                         "text": clean_text,
                         "annotations": [{
                             "type": "speech_metadata",
-                            "style": "warm, natural, clear French personal assistant, fluid pace without long pauses"
+                            "style": "warm, natural, clear French personal assistant, natural cadence with brief respectful pauses at commas and periods"
                         }]
                     }]
                 }],

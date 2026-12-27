@@ -769,7 +769,7 @@ function playDataUrlAndWait(dataUrl, runId) {
 }
 
 async function playTtsAudio(text, voiceId) {
-    const chunks = splitSpeechChunks(text, 360);
+    const chunks = splitSpeechChunks(text, 900);
     if (chunks.length === 0) return false;
 
     const runId = ++state.ttsRunId;
@@ -780,15 +780,12 @@ async function playTtsAudio(text, voiceId) {
 
     if (voiceId !== 'browser-default') {
         try {
-            let nextPromise = fetchTtsDataUrl(chunks[0], voiceId);
-            for (let i = 0; i < chunks.length; i++) {
+            const promises = chunks.map(c => fetchTtsDataUrl(c, voiceId).catch(() => null));
+            for (let i = 0; i < promises.length; i++) {
                 if (runId !== state.ttsRunId) return false;
-                const dataUrl = await nextPromise;
+                const dataUrl = await promises[i];
                 if (runId !== state.ttsRunId) return false;
                 if (!dataUrl) break;
-                nextPromise = (i + 1 < chunks.length)
-                    ? fetchTtsDataUrl(chunks[i + 1], voiceId).catch(() => null)
-                    : null;
                 const played = await playDataUrlAndWait(dataUrl, runId);
                 if (!played) break;
             }

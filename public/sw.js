@@ -4,7 +4,7 @@
  * Regle securite : ne met JAMAIS en cache /api/* ni /mcp.
  */
 
-const CACHE_NAME = 'tranche-ai-static-v52';
+const CACHE_NAME = 'tranche-ai-static-v53';
 const STATIC_ASSETS = [
     '/',
     '/index.html',

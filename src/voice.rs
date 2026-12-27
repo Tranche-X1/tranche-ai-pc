@@ -3,6 +3,7 @@ use once_cell::sync::Lazy;
 use regex::Regex;
 use reqwest::Client;
 use serde_json::{json, Value};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use crate::llm::RequestKeys;
@@ -11,6 +12,13 @@ use crate::vault::KeyVault;
 
 static AZURE_REGION_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"^[a-z0-9]{2,32}$").unwrap());
 static AI_WORD_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"\bAI\b").unwrap());
+static TTS_HTTP: Lazy<Client> = Lazy::new(|| {
+    Client::builder()
+        .timeout(Duration::from_secs(22))
+        .build()
+        .expect("tts http client")
+});
+static SKIP_INTERACTIONS_TTS: AtomicBool = AtomicBool::new(false);
 
 struct VoiceDef {
     id: &'static str,
@@ -109,8 +117,40 @@ fn escape_xml(s: &str) -> String {
         .replace('\'', "&apos;")
 }
 
+fn trim_pcm16_silence(pcm: &[u8]) -> &[u8] {
+    let sample_count = pcm.len() / 2;
+    if sample_count < 4800 {
+        return pcm;
+    }
+    let threshold: i32 = 240;
+    let mut first = 0usize;
+    let mut last = sample_count.saturating_sub(1);
+    while first < sample_count {
+        let s = i16::from_le_bytes([pcm[first * 2], pcm[first * 2 + 1]]) as i32;
+        if s.abs() > threshold {
+            break;
+        }
+        first += 1;
+    }
+    while last > first {
+        let s = i16::from_le_bytes([pcm[last * 2], pcm[last * 2 + 1]]) as i32;
+        if s.abs() > threshold {
+            break;
+        }
+        last -= 1;
+    }
+    if first >= last {
+        return pcm;
+    }
+    // Garde 60 ms de marge (1440 echantillons a 24 kHz)
+    let start = first.saturating_sub(1440);
+    let end = (last + 1440).min(sample_count);
+    &pcm[start * 2..end * 2]
+}
+
 fn pcm24k_to_wav_b64(pcm_b64: &str) -> Option<String> {
-    let pcm = B64.decode(pcm_b64).ok()?;
+    let raw_pcm = B64.decode(pcm_b64).ok()?;
+    let pcm = trim_pcm16_silence(&raw_pcm);
     let pcm_len = pcm.len() as u32;
     let mut wav = Vec::with_capacity(44 + pcm.len());
     wav.extend_from_slice(b"RIFF");
@@ -126,7 +166,7 @@ fn pcm24k_to_wav_b64(pcm_b64: &str) -> Option<String> {
     wav.extend_from_slice(&16u16.to_le_bytes());
     wav.extend_from_slice(b"data");
     wav.extend_from_slice(&pcm_len.to_le_bytes());
-    wav.extend_from_slice(&pcm);
+    wav.extend_from_slice(pcm);
     Some(B64.encode(wav))
 }
 
@@ -182,10 +222,7 @@ pub async fn synthesize_speech(
         return Err("Texte TTS vide.".into());
     }
 
-    let http = Client::builder()
-        .timeout(Duration::from_secs(22))
-        .build()
-        .map_err(|e| e.to_string())?;
+    let http = &*TTS_HTTP;
 
     if voice.provider == "gemini" {
         let api_key = effective_gemini_key(req, vault);
@@ -194,45 +231,49 @@ pub async fn synthesize_speech(
         }
         let clean_text = AI_WORD_RE.replace_all(&clean_raw, "A.I.").into_owned();
 
-        // 1. Essai Interactions API (gemini-3.8-flash-tts)
-        let tts_model = std::env::var("GEMINI_TTS_MODEL")
-            .unwrap_or_else(|_| "gemini-3.8-flash-tts".into());
-        let inter_body = json!({
-            "model": tts_model,
-            "input": [{
-                "type": "user_input",
-                "content": [{
-                    "type": "text",
-                    "text": clean_text,
-                    "annotations": [{
-                        "type": "speech_metadata",
-                        "style": "warm, natural, clear French personal assistant"
+        // 1. Essai Interactions API (gemini-3.8-flash-tts) seulement si pas marque 404
+        if !SKIP_INTERACTIONS_TTS.load(Ordering::Relaxed) {
+            let tts_model = std::env::var("GEMINI_TTS_MODEL")
+                .unwrap_or_else(|_| "gemini-3.8-flash-tts".into());
+            let inter_body = json!({
+                "model": tts_model,
+                "input": [{
+                    "type": "user_input",
+                    "content": [{
+                        "type": "text",
+                        "text": clean_text,
+                        "annotations": [{
+                            "type": "speech_metadata",
+                            "style": "warm, natural, clear French personal assistant, fluid pace without long pauses"
+                        }]
                     }]
-                }]
-            }],
-            "response_format": { "type": "audio" },
-            "generation_config": {
-                "speech_config": [{ "voice": voice.gemini_voice }]
-            }
-        });
-        if let Ok(resp) = http
-            .post("https://generativelanguage.googleapis.com/v1beta/interactions")
-            .header("x-goog-api-key", &api_key)
-            .json(&inter_body)
-            .send()
-            .await
-        {
-            if resp.status().is_success() {
-                if let Ok(data) = resp.json::<Value>().await {
-                    if let Some(audio_b64) = extract_interactions_audio(&data) {
-                        return Ok(json!({
-                            "success": true,
-                            "audioBase64": audio_b64,
-                            "mimeType": "audio/wav",
-                            "voiceId": voice.id,
-                            "provider": "gemini"
-                        }));
+                }],
+                "response_format": { "type": "audio" },
+                "generation_config": {
+                    "speech_config": [{ "voice": voice.gemini_voice }]
+                }
+            });
+            if let Ok(resp) = http
+                .post("https://generativelanguage.googleapis.com/v1beta/interactions")
+                .header("x-goog-api-key", &api_key)
+                .json(&inter_body)
+                .send()
+                .await
+            {
+                if resp.status().is_success() {
+                    if let Ok(data) = resp.json::<Value>().await {
+                        if let Some(audio_b64) = extract_interactions_audio(&data) {
+                            return Ok(json!({
+                                "success": true,
+                                "audioBase64": audio_b64,
+                                "mimeType": "audio/wav",
+                                "voiceId": voice.id,
+                                "provider": "gemini"
+                            }));
+                        }
                     }
+                } else if resp.status().as_u16() == 404 || resp.status().as_u16() == 400 {
+                    SKIP_INTERACTIONS_TTS.store(true, Ordering::Relaxed);
                 }
             }
         }

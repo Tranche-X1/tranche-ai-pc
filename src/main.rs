@@ -112,7 +112,9 @@ fn auth_and_limit(
 }
 
 async fn security_headers(req: Request<axum::body::Body>, next: Next) -> Response {
-    let is_api = req.uri().path().starts_with("/api") || req.uri().path() == "/mcp";
+    let path = req.uri().path().to_string();
+    let is_api = path.starts_with("/api") || path == "/mcp";
+    let is_asset = path == "/" || path.ends_with(".html") || path.ends_with(".css") || path.ends_with(".js");
     let mut res = next.run(req).await;
     let h = res.headers_mut();
     h.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
@@ -128,6 +130,8 @@ async fn security_headers(req: Request<axum::body::Body>, next: Next) -> Respons
     );
     if is_api {
         h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    } else if is_asset {
+        h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
     }
     res
 }

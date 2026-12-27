@@ -490,6 +490,7 @@ impl LlmRouter {
         }
         let mut body = json!({
             "contents": contents,
+            "tools": [{ "google_search": {} }],
             "generationConfig": { "temperature": 0.5, "maxOutputTokens": 2048 }
         });
         if !system.is_empty() {

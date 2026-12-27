@@ -15,7 +15,7 @@ use crate::security::{redact_secrets, sanitize_user_input, strip_invisible_unico
 const MAX_AGENT_STEPS: usize = 5;
 
 static TOOL_CALL_RE: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"(?s)^\[\[TOOL:([a-zA-Z0-9_.\-]+)(?:\|(.*)|(\{.*\}))\]\]$").unwrap()
+    Regex::new(r"(?s)\[\[TOOL:([a-zA-Z0-9_.\-]+)(?:\|(\{[^\]]*\})|(\{[^\]]*\}))\]?\]?").unwrap()
 });
 
 #[derive(Debug, Clone, Serialize)]

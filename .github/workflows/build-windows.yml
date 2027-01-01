@@ -1,0 +1,55 @@
+name: Build Windows Rust Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build release binary
+        run: cargo build --release
+
+      - name: Package portable Windows ZIP
+        shell: pwsh
+        run: |
+          $tag = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } else { "dev-$($env:GITHUB_SHA.Substring(0,7))" }
+          $stage = "$env:RUNNER_TEMP\tranche-ai-pc-$tag"
+          New-Item -ItemType Directory -Path $stage -Force | Out-Null
+          Copy-Item "target\release\tranche-ai-rust.exe","start-tranche-rust.bat","start-tranche-overlay-rust.bat","launch-silent-rust.vbs","stop-tranche-rust.bat","overlay-bar.ps1",".env.example","README.md","GUIDE_UTILISATION_TRANCHE_AI.md","LICENSE","SECURITY.md" "$stage\" -Force
+          Copy-Item "public" "$stage\public" -Recurse -Force
+          Copy-Item "memory" "$stage\memory" -Recurse -Force
+          $zip = "Tranche-AI-PC-Rust-$tag.zip"
+          Compress-Archive -Path "$stage\*" -DestinationPath $zip -Force
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+          Write-Output "ZIP_NAME=$zip" >> $env:GITHUB_ENV
+          Write-Output "ZIP_SHA256=$hash" >> $env:GITHUB_ENV
+          Write-Output "RELEASE_TAG=$tag" >> $env:GITHUB_ENV
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Tranche-AI-PC-Rust
+          path: ${{ env.ZIP_NAME }}
+
+      - name: Publish GitHub Release on tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "${{ env.RELEASE_TAG }}" "${{ env.ZIP_NAME }}" --title "Tranche AI PC ${{ env.RELEASE_TAG }} (Natif Rust)" --notes "Build automatique Windows Rust. SHA-256 : ${{ env.ZIP_SHA256 }}" --latest

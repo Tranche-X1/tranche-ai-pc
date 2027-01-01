@@ -1,0 +1,3 @@
+{
+  "install": "(pkg-config --exists openssl || (sudo apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y pkg-config libssl-dev)) && cargo fetch && cargo build"
+}
